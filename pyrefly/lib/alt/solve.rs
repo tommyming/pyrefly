@@ -8744,35 +8744,55 @@ impl<'ctx, 'answer, Ans: LookupAnswer> AnswersSolver<'ctx, 'answer, Ans> {
                 // TODO: check against duplicate keys (optional)
                 let key_ty = self.expr_infer(mapping_key, errors);
                 let binding = self.get_idx(*binding_key);
-                if let Type::Literal(lit) = &key_ty
-                    && let Lit::Str(key) = &lit.value
-                {
-                    let key = Name::new(key);
-                    match binding.ty() {
-                        Type::ClassType(typed_dict)
-                            if self.is_typed_dict_class(typed_dict.class_object())
-                                && let Some(field) = self.typed_dict_field(typed_dict, &key) =>
-                        {
-                            return field.ty;
-                        }
-                        Type::AnonymousTypedDict(typed_dict)
-                            if let Some(field) = typed_dict.field(&key) =>
-                        {
-                            return field.ty.clone();
-                        }
-                        _ => {}
+                let key_range = mapping_key.range();
+                let getitem = |subject: &Type, key: &Type| {
+                    let arg = CallArg::ty(key, key_range);
+                    self.call_method_or_error(
+                        subject,
+                        &dunder::GETITEM,
+                        key_range,
+                        &[arg],
+                        &[],
+                        errors,
+                        None,
+                    )
+                };
+                self.distribute_over_union(binding.ty(), |subject| match subject {
+                    Type::ClassType(typed_dict)
+                        if self.is_typed_dict_class(typed_dict.class_object()) =>
+                    {
+                        self.distribute_over_union(&key_ty, |key| {
+                            if let Some(key_name) = self.literal_typed_dict_key_name(key) {
+                                if let Some(field) = self.typed_dict_field(typed_dict, &key_name) {
+                                    field.ty
+                                } else {
+                                    self.typed_dict_extra_items(typed_dict)
+                                        .extra_item(self.stdlib)
+                                        .ty
+                                }
+                            } else if self.is_subset_eq(
+                                key,
+                                &self.heap.mk_class_type(self.stdlib.str().clone()),
+                            ) {
+                                self.get_typed_dict_value_type(typed_dict)
+                            } else {
+                                getitem(subject, key)
+                            }
+                        })
                     }
-                }
-                let arg = CallArg::ty(&key_ty, mapping_key.range());
-                self.call_method_or_error(
-                    binding.ty(),
-                    &dunder::GETITEM,
-                    mapping_key.range(),
-                    &[arg],
-                    &[],
-                    errors,
-                    None,
-                )
+                    Type::AnonymousTypedDict(typed_dict) => {
+                        self.distribute_over_union(&key_ty, |key| {
+                            if let Some(key_name) = self.literal_typed_dict_key_name(key)
+                                && let Some(field) = typed_dict.field(&key_name)
+                            {
+                                field.ty.clone()
+                            } else {
+                                getitem(subject, key)
+                            }
+                        })
+                    }
+                    _ => getitem(subject, &key_ty),
+                })
             }
             Binding::PatternMatchMappingRest(subject) => {
                 // A member of the subject that is not a mapping does not match the pattern.
