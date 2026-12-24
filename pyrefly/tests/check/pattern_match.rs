@@ -501,6 +501,143 @@ class BoundarySet:
 );
 
 testcase!(
+    test_mapping_pattern_typed_dict_extra_items_and_closed,
+    r#"
+from typing import Never, assert_type
+from typing_extensions import ReadOnly, TypedDict
+
+class ExtraOnly(TypedDict, extra_items=str):
+    pass
+
+class FieldAndExtra(TypedDict, extra_items=str):
+    a: int
+
+class ReadOnlyExtra(TypedDict, extra_items=ReadOnly[str]):
+    pass
+
+class ClosedTD(TypedDict, closed=True):
+    a: int
+
+class OpenTD(TypedDict):
+    a: int
+
+class GenericExtra[T](TypedDict, extra_items=T):
+    pass
+
+def f(
+    extra: ExtraOnly,
+    both: FieldAndExtra,
+    ro: ReadOnlyExtra,
+    closed: ClosedTD,
+    opened: OpenTD,
+    gen_int: GenericExtra[int],
+    gen_never: GenericExtra[Never],
+) -> None:
+    match extra:
+        case {"foo": x}:
+            assert_type(x, str)
+    match both:
+        case {"a": a, "foo": foo}:
+            assert_type(a, int)
+            assert_type(foo, str)
+    match ro:
+        case {"foo": x}:
+            assert_type(x, str)
+    match closed:
+        case {"a": a}:
+            assert_type(a, int)
+    match closed:
+        case {"foo": x}:
+            assert_type(x, Never)
+    match opened:
+        case {"a": a, "foo": foo}:
+            assert_type(a, int)
+            assert_type(foo, object)
+    match gen_int:
+        case {"foo": x}:
+            assert_type(x, int)
+    match gen_never:
+        case {"foo": x}:
+            assert_type(x, Never)
+"#,
+);
+
+testcase!(
+    test_mapping_pattern_typed_dict_unions_and_value_keys,
+    r#"
+from enum import StrEnum
+from typing import assert_type
+from typing_extensions import TypedDict
+
+class ExtraOnly(TypedDict, extra_items=str):
+    pass
+
+class FieldAndExtra(TypedDict, extra_items=str):
+    a: int
+
+class ClosedTD(TypedDict, closed=True):
+    a: int
+
+class OpenTD(TypedDict):
+    a: int
+
+class StrKeys(StrEnum):
+    A = "a"
+    FOO = "foo"
+
+class DynamicKeys:
+    K: str = "foo"
+
+def unions(
+    u1: ExtraOnly | FieldAndExtra,
+    u2: ExtraOnly | ClosedTD,
+    u3: ExtraOnly | dict[str, int],
+) -> None:
+    match u1:
+        case {"a": a, "foo": foo}:
+            assert_type(a, int | str)
+            assert_type(foo, str)
+    match u2:
+        case {"foo": x}:
+            assert_type(x, str)
+    match u3:
+        case {"foo": x}:
+            assert_type(x, str | int)
+
+def keys(
+    extra: ExtraOnly,
+    both: FieldAndExtra,
+    closed: ClosedTD,
+    opened: OpenTD,
+) -> None:
+    match both:
+        case {StrKeys.A: a, StrKeys.FOO: foo}:
+            assert_type(a, int)
+            assert_type(foo, str)
+    anon = {"a": 1, "b": "s"}
+    match anon:
+        case {StrKeys.A: a, "c": c}:
+            assert_type(a, int)
+            assert_type(c, int | str)
+    match extra:
+        case {DynamicKeys.K: x}:
+            assert_type(x, str)
+    match both:
+        case {DynamicKeys.K: x}:
+            assert_type(x, int | str)
+    match closed:
+        case {DynamicKeys.K: x}:
+            assert_type(x, int)
+    match opened:
+        case {DynamicKeys.K: x}:
+            assert_type(x, object)
+    match extra:
+        case {1: _}:  # E: Argument `Literal[1]` is not assignable to parameter `key` with type `str`
+            pass
+"#,
+);
+
+testcase!(
     test_non_exhaustive_flow_merging,
     r#"
 from typing import assert_type, Literal
