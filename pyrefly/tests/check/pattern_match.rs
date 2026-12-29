@@ -503,7 +503,7 @@ class BoundarySet:
 testcase!(
     test_mapping_pattern_typed_dict_extra_items_and_closed,
     r#"
-from typing import Never, assert_type
+from typing import Literal, Never, NotRequired, assert_type
 from typing_extensions import ReadOnly, TypedDict
 
 class ExtraOnly(TypedDict, extra_items=str):
@@ -514,6 +514,9 @@ class FieldAndExtra(TypedDict, extra_items=str):
 
 class ReadOnlyExtra(TypedDict, extra_items=ReadOnly[str]):
     pass
+
+class ChildExtra(ReadOnlyExtra):
+    a: NotRequired[Literal["x"]]
 
 class ClosedTD(TypedDict, closed=True):
     a: int
@@ -528,6 +531,7 @@ def f(
     extra: ExtraOnly,
     both: FieldAndExtra,
     ro: ReadOnlyExtra,
+    child: ChildExtra,
     closed: ClosedTD,
     opened: OpenTD,
     gen_int: GenericExtra[int],
@@ -543,6 +547,10 @@ def f(
     match ro:
         case {"foo": x}:
             assert_type(x, str)
+    match child:
+        case {"a": a, "foo": foo}:
+            assert_type(a, Literal["x"])
+            assert_type(foo, str)
     match closed:
         case {"a": a}:
             assert_type(a, int)
@@ -566,7 +574,7 @@ testcase!(
     test_mapping_pattern_typed_dict_unions_and_value_keys,
     r#"
 from enum import StrEnum
-from typing import assert_type
+from typing import Literal, assert_type
 from typing_extensions import TypedDict
 
 class ExtraOnly(TypedDict, extra_items=str):
@@ -587,6 +595,7 @@ class StrKeys(StrEnum):
 
 class DynamicKeys:
     K: str = "foo"
+    U: Literal["a", "foo"] = "a"
 
 def unions(
     u1: ExtraOnly | FieldAndExtra,
@@ -624,6 +633,9 @@ def keys(
             assert_type(x, str)
     match both:
         case {DynamicKeys.K: x}:
+            assert_type(x, int | str)
+    match both:
+        case {DynamicKeys.U: x}:
             assert_type(x, int | str)
     match closed:
         case {DynamicKeys.K: x}:
